@@ -1007,6 +1007,7 @@ impl Component for PackageManager {
                 noun_plural,
                 export_rows(&items, hidden),
                 cluster.as_ref().map(list_header),
+                cluster.as_ref().cloned(),
             ))
             .child(
                 ContentBox::new(

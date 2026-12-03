@@ -1,6 +1,7 @@
 mod analytics;
 mod error;
 pub mod fabric;
+mod content_zip;
 mod folder_packs;
 mod game_options;
 pub mod gpu;
@@ -32,6 +33,8 @@ pub use crashdata::CrashData;
 pub use diagnosis::{CrashDiagnosis, diagnose, suspected_mods};
 pub use error::GameError;
 pub use fabric::{mods_folder_argument, uses_cluster_mods_folder};
+pub use content_zip::export_content_zip;
+pub use content_zip::export_folder_zip;
 pub use folder_packs::{
     FolderPack, list_folder_packs, remove_folder_pack, set_folder_pack_enabled,
 };

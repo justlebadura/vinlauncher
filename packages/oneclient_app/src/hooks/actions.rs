@@ -592,6 +592,55 @@ impl Actions {
         });
     }
 
+    pub fn export_content_zip(&self, cluster: Cluster, content_type: ContentType) {
+        let zip_name = format!("{}.zip", content_type.folder_name());
+        spawn_in_window(async move {
+            let Ok(state) = launcher::state() else { return };
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_title(t("oneclient.clusters.export.save_file_ellipsis"))
+                .set_file_name(&zip_name)
+                .add_filter("ZIP", &["zip"])
+                .save_file()
+                .await
+            else {
+                return;
+            };
+            let dest = file.path().to_path_buf();
+            match off_ui(async move {
+                oneclient_core::game::export_content_zip(&cluster, content_type, &dest).await
+            })
+            .await
+            {
+                Ok(count) => {
+                    state
+                        .services
+                        .events
+                        .notify(t("oneclient.actions.content_zip.done.title"))
+                        .body(tf(
+                            if count == 1 {
+                                "oneclient.actions.content_zip.done.one"
+                            } else {
+                                "oneclient.actions.content_zip.done.other"
+                            },
+                            &[&count],
+                        ))
+                        .info()
+                        .send();
+                }
+                Err(err) => {
+                    tracing::error!("content zip export failed: {err:#}");
+                    state
+                        .services
+                        .events
+                        .notify(t("oneclient.actions.content_zip.failed"))
+                        .body(err.to_string())
+                        .error()
+                        .send();
+                }
+            }
+        });
+    }
+
     pub fn create_and_assign_cluster_profile(
         &self,
         cluster_id: ClusterId,

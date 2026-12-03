@@ -402,6 +402,7 @@ pub(super) fn toolbar_bar(
     noun_plural: &'static str,
     export: Vec<PackageEntry>,
     header: Option<String>,
+    cluster: Option<oneclient_cluster::Cluster>,
 ) -> impl IntoElement {
     let local_tab = matches!(tabs.get(active_idx), Some(Tab::Local));
 
@@ -454,6 +455,11 @@ pub(super) fn toolbar_bar(
             .segment(Segment::new(ViewLayout::Grid).icon(IconType::DotsGrid))
             .into_element(),
     );
+    if let Some(cluster) = cluster
+        && !export.is_empty()
+    {
+        controls.push(export_zip_button(dispatch.clone(), cluster, content_type));
+    }
     if !export.is_empty() {
         controls.push(copy_list_button(
             dispatch.clone(),
@@ -589,6 +595,23 @@ pub(crate) fn copy_list_button(
                 .size(16.)
                 .color(colors::fg_secondary()),
         )
+        .into_element()
+}
+
+/// Exports every installed file of `content_type` as a flat `.zip` the user picks a destination for
+pub(crate) fn export_zip_button(
+    dispatch: Actions,
+    cluster: oneclient_cluster::Cluster,
+    content_type: ContentType,
+) -> Element {
+    Button::new()
+        .secondary()
+        .height(Size::px(34.))
+        .font_size(text_size(12.))
+        .tooltip(t("oneclient.cluster.package_manager.export_zip.tooltip"))
+        .on_press(move |_| dispatch.export_content_zip(cluster.clone(), content_type))
+        .child(Icon::new(IconType::FolderDownload).size(15.))
+        .text(t("oneclient.cluster.package_manager.export_zip"))
         .into_element()
 }
 

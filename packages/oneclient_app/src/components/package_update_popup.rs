@@ -113,9 +113,19 @@ impl Component for PackageUpdatePopup {
         };
 
         let close = dispatch.clone();
+        let dsa_close = dispatch.clone();
+        let clusters_for_close: Vec<ClusterId> =
+            groups.iter().map(|group| group.cluster_id).collect();
 
         OverlayPopup::new()
-            .on_close(move |_| close.close_package_updates())
+            .on_close(move |_| {
+                // The checkbox is a preference: closing through the X or the backdrop
+                // honors it the same as pressing the button would
+                if *dont_show_again.peek() {
+                    silence_updates(&dsa_close, &clusters_for_close);
+                }
+                close.close_package_updates()
+            })
             .child(
                 rect()
                     .width(Size::window_percent(100.))
@@ -134,8 +144,22 @@ impl Component for PackageUpdatePopup {
     }
 }
 
-fn resolve_name(update: &BrowserPackageUpdate, meta: &MetaMap) -> String {
-    meta.get(&(update.provider, update.project_id.clone()))
+/// Writes the per-cluster `Skip` mode for every cluster that raised the prompt.
+/// A cluster override outranks the global one, so the prompt is only silenced
+/// by writing the cluster that raised it.
+fn silence_updates(dispatch: &crate::Actions, clusters: &[ClusterId]) {
+    for cluster_id in clusters {
+        dispatch.update_cluster_profile(
+            *cluster_id,
+            ProfileUpdate {
+                browser_update_mode: Patch::Set(PackageUpdateMode::Skip),
+                ..Default::default()
+            },
+        );
+    }
+}
+
+fn resolve_name(update: &BrowserPackageUpdate, meta: &MetaMap) -> String {    meta.get(&(update.provider, update.project_id.clone()))
         .map(|cached| cached.name.clone())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| update.display_name.clone())
@@ -202,8 +226,10 @@ fn content(
     let dismiss = dispatch.clone();
     let proceed_dispatch = dispatch.clone();
     let dsa_dispatch = dispatch.clone();
+    let dsa_cancel = dispatch.clone();
     let total: usize = groups.iter().map(|group| group.packages.len()).sum();
     let clusters: Vec<ClusterId> = groups.iter().map(|group| group.cluster_id).collect();
+    let clusters_for_cancel = clusters.clone();
 
     let subtitle = match groups {
         [only] if total == 1 => tf(
@@ -285,7 +311,13 @@ fn content(
                         .child(
                             Button::new()
                                 .ghost()
-                                .on_press(move |_| dismiss.close_package_updates())
+                                .on_press(move |_| {
+                                    // Closing through Cancel honors the checkbox too
+                                    if *dont_show_again.peek() {
+                                        silence_updates(&dsa_cancel, &clusters_for_cancel);
+                                    }
+                                    dismiss.close_package_updates()
+                                })
                                 .text(t("oneclient.common.cancel")),
                         )
                         .child(
@@ -293,19 +325,7 @@ fn content(
                                 .primary()
                                 .on_press(move |_| {
                                     if *dont_show_again.peek() {
-                                        // A cluster override outranks the global one, so the prompt
-                                        // is only silenced by writing the cluster that raised it
-                                        for cluster_id in &clusters {
-                                            dsa_dispatch.update_cluster_profile(
-                                                *cluster_id,
-                                                ProfileUpdate {
-                                                    browser_update_mode: Patch::Set(
-                                                        PackageUpdateMode::Skip,
-                                                    ),
-                                                    ..Default::default()
-                                                },
-                                            );
-                                        }
+                                        silence_updates(&dsa_dispatch, &clusters);
                                     }
 
                                     let answers = choices.read();
