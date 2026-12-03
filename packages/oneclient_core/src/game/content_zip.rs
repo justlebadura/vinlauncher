@@ -20,9 +20,10 @@ pub async fn export_folder_zip(dir: &Path, dest: &Path) -> LauncherResult<u32> {
     let mut writer = async_zip::tokio::write::ZipFileWriter::with_tokio(file);
     let mut count = 0u32;
 
-    let mut entries = tokio::fs::read_dir(dir).await?;
-    while let Some(entry) = entries.next_entry().await? {
-        let Ok(meta) = entry.metadata().await else {
+    let mut entries = tokio::fs::read_dir(dir).await.map_err(|err| missing_dir(dir, err))?;
+    while let Some(entry) = entries.next_entry().await.map_err(|err| missing_dir(dir, err))? {
+        // follow symlinks: cluster content is symlinked into the package store
+        let Ok(meta) = tokio::fs::metadata(entry.path()).await else {
             continue;
         };
         if !meta.is_file() {
@@ -56,6 +57,19 @@ fn zip_error(error: async_zip::error::ZipError) -> std::io::Error {
     std::io::Error::other(error)
 }
 
+/// IO errors from scanning get the folder path attached, so a missing
+/// content folder (or shared group) names itself instead of a bare `os error 2`
+fn missing_dir(dir: &Path, err: std::io::Error) -> crate::LauncherError {
+    if err.kind() == std::io::ErrorKind::NotFound {
+        crate::game::error::GameError::ContentFolderMissing {
+            path: dir.to_string_lossy().into_owned(),
+        }
+        .into()
+    } else {
+        err.into()
+    }
+}
+
 /// Zips every file in the cluster's folder for `content_type` into `dest`.
 ///
 /// Shared groups are followed: mods resolve through the symlink and global
@@ -66,14 +80,15 @@ pub async fn export_content_zip(
     content_type: ContentType,
     dest: &Path,
 ) -> LauncherResult<u32> {
+    // cluster_mods_dir already ends in `mods`; don't join it twice
     let root = if content_type == ContentType::Mod {
         paths::cluster_mods_dir(&cluster.folder_name)?
     } else if cluster.shares_content(content_type) {
-        paths::cluster_shared_dir(&cluster.folder_name)?
+        paths::cluster_shared_dir(&cluster.folder_name)?.join(content_type.folder_name())
     } else {
-        cluster.dir()?
+        cluster.dir()?.join(content_type.folder_name())
     };
-    export_folder_zip(&root.join(content_type.folder_name()), dest).await
+    export_folder_zip(&root, dest).await
 }
 
 #[cfg(test)]
@@ -89,10 +104,12 @@ mod tests {
         std::fs::write(mods.join("b.jar"), b"bb").unwrap();
         std::fs::create_dir(mods.join("nested")).unwrap();
         std::fs::write(mods.join("nested/c.jar"), b"c").unwrap();
+        std::fs::write(scratch.path().join("real.jar"), b"symlinked").unwrap();
+        std::os::unix::fs::symlink(scratch.path().join("real.jar"), mods.join("linked.jar")).unwrap();
 
         let dest = scratch.path().join("mods.zip");
         let count = export_folder_zip(&mods, &dest).await.unwrap();
-        assert_eq!(count, 2);
+        assert_eq!(count, 3);
 
         let reader = async_zip::tokio::read::fs::ZipFileReader::new(&dest)
             .await
@@ -104,6 +121,6 @@ mod tests {
             .map(|entry| String::from_utf8_lossy(entry.filename().as_bytes()).to_string())
             .collect();
         names.sort();
-        assert_eq!(names, ["a.jar", "b.jar"]);
+        assert_eq!(names, ["a.jar", "b.jar", "linked.jar"]);
     }
 }

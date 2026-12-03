@@ -59,6 +59,9 @@ pub enum GameError {
     )]
     ModCopyFailed(String),
 
+    #[error("the folder {path} doesn't exist, so there's nothing to export")]
+    ContentFolderMissing { path: String },
+
     #[error("failed to spawn the game process: {0}")]
     Spawn(String),
 
