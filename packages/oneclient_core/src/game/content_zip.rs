@@ -30,7 +30,12 @@ pub async fn export_folder_zip(dir: &Path, dest: &Path) -> LauncherResult<u32> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        let builder = async_zip::ZipEntryBuilder::new(name.into(), async_zip::Compression::Stored);
+        // record real unix permissions, or unzippers on other hosts extract
+        // unreadable (000) files; default to rw-r--r--
+        let mode = (std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777) as u16;
+        let mode = if mode == 0 { 0o644 } else { mode };
+        let builder = async_zip::ZipEntryBuilder::new(name.into(), async_zip::Compression::Stored)
+            .unix_permissions(mode);
         let mut out = writer
             .write_entry_stream(builder)
             .await
