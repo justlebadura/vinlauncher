@@ -167,7 +167,7 @@ pub async fn detect_all() -> Vec<ExternalDetection> {
         }
     }
 
-    if let Some(root) = modrinth_app::default_root() {
+    for root in modrinth_app::default_roots() {
         match modrinth_app::detect_at(&root).await {
             Ok(Some(detection)) if !detection.instances.is_empty() => found.push(detection),
             Ok(_) => {}

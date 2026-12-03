@@ -22,17 +22,27 @@ const DB_FILE: &str = "app.db";
 const PROFILES_DIR: &str = "profiles";
 const ICON_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
 
-pub fn default_root() -> Option<PathBuf> {
+pub fn default_roots() -> Vec<PathBuf> {
     let candidates = [
         super::env_dir("MODRINTH_APP_DIR"),
         super::env_dir("THESEUS_CONFIG_DIR"),
         directories::BaseDirs::new().map(|d| d.data_dir().join("ModrinthApp")),
         directories::BaseDirs::new().map(|d| d.data_dir().join("com.modrinth.theseus")),
+        // the Flatpak install keeps its data under the sandbox's own share
+        directories::BaseDirs::new().map(|d| {
+            d.home_dir()
+                .join(".var/app/com.modrinth.ModrinthApp/data/ModrinthApp")
+        }),
+        directories::BaseDirs::new().map(|d| {
+            d.home_dir()
+                .join(".var/app/com.modrinth.theseus/data/ModrinthApp")
+        }),
     ];
     candidates
         .into_iter()
         .flatten()
-        .find(|root| looks_like_root(root))
+        .filter(|root| looks_like_root(root))
+        .collect()
 }
 
 pub fn looks_like_root(root: &Path) -> bool {
